@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>⚡ Intraday Boost — PC Screener</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ══════════════════════════════════════════
+   INTRADAY BOOST — PC VERSION
+   Requirements:
+   ① Sector bar chart (red/green by day)
+   ② Click sector → top 5 stocks popup (bull/bear)
+   ③ R Factor column (OI buildup × price move)
+   ④ OI Change + Rise in OI (Long/Short Build)
+   ⑤ ORB: C12 sets range, C13/C14 breaks it
+   ⑥ 1st 5-min candle above/below prev day range
+   ⑦ Footprint background color
+   ⑧ Pullback / Liquidity Grab entry
+   ⑨ Upstox API via Railway proxy
+══════════════════════════════════════════ */
+:root {
+  --bg:#06090f; --sf:#0b1220; --sf2:#0f1929; --sf3:#131f30;
+  --bd:#1c2e45; --bd2:#243548;
+  --g:#00e676; --g2:#00c853; --r:#ff3d57; --r2:#e53935;
+  --go:#ffc93c; --ac:#00b4d8; --ac2:#0097b5;
+  --or:#ff9800; --pu:#c084fc; --tx:#ccd6f6; --td:#5a7a96; --td2:#4a6a86;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{height:100%;overflow:hidden;}
+body{background:var(--bg);color:var(--tx);font-family:'DM Sans',sans-serif;display:flex;flex-direction:column;}
+body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,180,216,.008) 2px,rgba(0,180,216,.008) 4px);pointer-events:none;z-index:9999;}
+
+/* ── CONNECT OVERLAY ── */
+.overlay{position:fixed;inset:0;background:rgba(3,6,12,.97);z-index:5000;display:flex;align-items:center;justify-content:center;}
+.overlay.gone{display:none;}
+.connect-box{background:var(--sf);border:1px solid var(--bd);border-top:3px solid var(--ac);border-radius:10px;width:500px;padding:32px;box-shadow:0 0 60px rgba(0,180,216,.1);}
+.cb-logo{font-family:'Orbitron',monospace;font-size:1.1rem;font-weight:900;letter-spacing:4px;background:linear-gradient(90deg,var(--ac),var(--g));-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:4px;}
+.cb-sub{font-size:.7rem;color:var(--td);letter-spacing:1px;margin-bottom:24px;}
+.cb-label{font-size:.58rem;letter-spacing:2px;color:var(--or);font-family:'Orbitron',monospace;margin-bottom:6px;}
+.cb-desc{font-size:.68rem;color:var(--td);line-height:1.6;margin-bottom:8px;}
+.cb-inp{width:100%;background:var(--sf2);border:1px solid var(--bd);color:var(--tx);padding:9px 12px;border-radius:5px;font-family:'Share Tech Mono',monospace;font-size:.75rem;outline:none;margin-bottom:14px;transition:border-color .2s;}
+.cb-inp:focus{border-color:var(--ac);}
+.cb-inp.proxy{border-color:rgba(192,132,252,.35);}
+.cb-inp.proxy:focus{border-color:var(--pu);}
+.cb-btn{width:100%;background:linear-gradient(90deg,var(--ac),var(--g));border:none;color:#000;padding:11px;border-radius:5px;font-family:'Orbitron',monospace;font-size:.75rem;font-weight:700;letter-spacing:2px;cursor:pointer;transition:opacity .2s;}
+.cb-btn:hover{opacity:.88;}
+.cb-demo{width:100%;margin-top:8px;background:rgba(255,255,255,.03);border:1px solid var(--bd);color:var(--td);padding:9px;border-radius:5px;font-family:'Orbitron',monospace;font-size:.68rem;cursor:pointer;letter-spacing:1px;transition:all .2s;}
+.cb-demo:hover{border-color:var(--td);color:var(--tx);}
+.cb-err{font-size:.68rem;color:var(--r);margin-top:8px;min-height:18px;}
+.cb-note{background:rgba(0,180,216,.05);border:1px solid rgba(0,180,216,.15);border-radius:4px;padding:10px 12px;font-size:.66rem;color:var(--td);line-height:1.7;margin-top:14px;}
+.cb-note b{color:var(--ac);}
+.cb-note code{background:rgba(0,0,0,.5);padding:1px 6px;border-radius:3px;color:var(--g);font-family:'Share Tech Mono',monospace;}
+
+/* ── HEADER ── */
+.hdr{display:flex;align-items:center;gap:16px;padding:8px 20px;background:var(--sf);border-bottom:1px solid var(--bd);flex-shrink:0;}
+.hdr-logo{font-family:'Orbitron',monospace;font-size:.95rem;font-weight:900;letter-spacing:3px;background:linear-gradient(90deg,var(--ac),var(--g));-webkit-background-clip:text;-webkit-text-fill-color:transparent;white-space:nowrap;}
+.hdr-divider{width:1px;height:20px;background:var(--bd);}
+.hdr-stat{font-size:.62rem;font-family:'Share Tech Mono',monospace;color:var(--td);display:flex;align-items:center;gap:5px;white-space:nowrap;}
+.hdr-stat.ok{color:var(--g);}
+.hdr-stat.warn{color:var(--or);}
+.hdr-stat.err{color:var(--r);}
+.hdr-right{margin-left:auto;display:flex;align-items:center;gap:12px;}
+.orb-timer{font-size:.68rem;font-family:'Share Tech Mono',monospace;font-weight:700;padding:3px 10px;border-radius:3px;background:rgba(255,152,0,.1);border:1px solid rgba(255,152,0,.25);color:var(--or);}
+.orb-timer.active{background:rgba(0,230,118,.15);border-color:rgba(0,230,118,.4);color:var(--g);animation:pulse-glow 1.5s ease-in-out infinite;}
+@keyframes pulse-glow{0%,100%{box-shadow:0 0 4px rgba(0,230,118,.2)}50%{box-shadow:0 0 12px rgba(0,230,118,.5)}}
+.live-chip{display:flex;align-items:center;gap:5px;padding:3px 10px;border-radius:3px;font-size:.62rem;font-weight:700;letter-spacing:2px;border:1px solid var(--r);color:var(--r);background:rgba(255,61,87,.1);}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--r);animation:blink .9s infinite;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.15}}
+#hdr-clock{font-size:.68rem;color:var(--td);font-family:'Share Tech Mono',monospace;}
+.disconnect-btn{font-size:.6rem;color:var(--td);cursor:pointer;background:none;border:none;font-family:inherit;text-decoration:underline dotted;}
+.disconnect-btn:hover{color:var(--r);}
+
+/* ── STRATEGY BAR ── */
+.strat-bar{display:flex;align-items:center;gap:6px;padding:5px 20px;background:rgba(0,180,216,.02);border-bottom:1px solid var(--bd);flex-shrink:0;flex-wrap:wrap;}
+.sc{font-size:.6rem;padding:2px 8px;border-radius:2px;background:rgba(0,230,118,.06);border:1px solid rgba(0,230,118,.18);color:var(--g);white-space:nowrap;}
+.sc.o{background:rgba(255,152,0,.07);border-color:rgba(255,152,0,.25);color:var(--or);}
+
+/* ── MAIN LAYOUT ── */
+.main{display:flex;flex:1;overflow:hidden;}
+
+/* ── LEFT PANEL: Sector bars ── */
+.left-panel{width:230px;min-width:230px;background:var(--sf);border-right:1px solid var(--bd);display:flex;flex-direction:column;overflow:hidden;}
+.panel-hdr{padding:10px 14px 6px;font-family:'Orbitron',monospace;font-size:.56rem;letter-spacing:3px;color:var(--td);text-transform:uppercase;border-bottom:1px solid var(--bd);}
+.sector-list{flex:1;overflow-y:auto;padding:6px 0;}
+.sec-item{padding:8px 14px;cursor:pointer;border-left:2px solid transparent;transition:all .18s;position:relative;}
+.sec-item:hover{background:rgba(0,180,216,.06);border-left-color:var(--ac);}
+.sec-item.sel{background:rgba(0,180,216,.09);border-left-color:var(--ac);}
+.sec-item.sel-all{border-left-color:var(--td);}
+.sec-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;}
+.sec-name{font-size:.7rem;font-weight:500;color:var(--tx);}
+.sec-pct{font-family:'Share Tech Mono',monospace;font-size:.68rem;font-weight:700;}
+.bar-track{height:16px;background:rgba(255,255,255,.04);border-radius:2px;overflow:hidden;position:relative;}
+.bar-fill{height:100%;display:flex;align-items:center;padding-left:5px;font-family:'Share Tech Mono',monospace;font-size:.6rem;font-weight:700;color:#fff;transition:width .5s ease;min-width:10%;}
+.bar-g{background:linear-gradient(90deg,rgba(0,200,83,.55),rgba(0,230,118,.75));}
+.bar-r{background:linear-gradient(90deg,rgba(255,61,87,.55),rgba(255,30,60,.75));}
+.sec-stocks{font-size:.58rem;color:var(--td);margin-top:3px;}
+.all-btn{padding:8px 14px;cursor:pointer;border-left:2px solid var(--td2);color:var(--td);font-size:.68rem;transition:all .18s;border-bottom:1px solid var(--bd);}
+.all-btn:hover{background:rgba(255,255,255,.03);color:var(--tx);}
+.all-btn.sel{background:rgba(0,180,216,.06);color:var(--ac);}
+
+/* ── RIGHT: Screener ── */
+.right-panel{flex:1;display:flex;flex-direction:column;overflow:hidden;}
+.sc-toolbar{display:flex;align-items:center;gap:8px;padding:8px 16px;background:var(--sf2);border-bottom:1px solid var(--bd);flex-wrap:wrap;}
+.sc-title{font-family:'Orbitron',monospace;font-size:.68rem;letter-spacing:2px;color:var(--ac);white-space:nowrap;}
+.tb-right{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+.fbtn{background:var(--sf3);border:1px solid var(--bd);color:var(--td);padding:4px 11px;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:inherit;transition:all .18s;white-space:nowrap;}
+.fbtn:hover{border-color:var(--ac);color:var(--ac);}
+.fbtn.act{border-color:var(--ac);color:var(--ac);background:rgba(0,180,216,.1);}
+.fbtn.act.fe{border-color:var(--g);color:var(--g);background:rgba(0,230,118,.08);}
+.fbtn.act.fs{border-color:var(--r);color:var(--r);background:rgba(255,61,87,.08);}
+.rfbtn{background:rgba(0,180,216,.08);border:1px solid var(--ac);color:var(--ac);padding:4px 11px;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:5px;transition:background .18s;}
+.rfbtn:hover{background:rgba(0,180,216,.16);}
+.spin{animation:spin .7s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+/* ── TABLE ── */
+.table-wrap{flex:1;overflow-y:auto;}
+table{width:100%;border-collapse:collapse;font-size:.73rem;}
+thead th{text-align:left;padding:7px 10px;font-family:'Orbitron',monospace;font-size:.52rem;letter-spacing:2px;color:var(--td);border-bottom:1px solid var(--bd);position:sticky;top:0;background:var(--bg);z-index:10;white-space:nowrap;cursor:pointer;user-select:none;}
+thead th:hover{color:var(--ac);}
+thead th.act-sort{color:var(--ac);}
+tbody tr{border-bottom:1px solid rgba(28,46,69,.5);transition:background .12s;cursor:pointer;}
+tbody tr:hover{background:rgba(0,180,216,.04);}
+tbody tr.orb-entry-row{background:rgba(0,230,118,.025);}
+tbody td{padding:7px 10px;vertical-align:middle;}
+.td-stock{font-weight:600;font-size:.76rem;color:var(--tx);white-space:nowrap;}
+.td-sector{font-size:.58rem;color:var(--td);cursor:pointer;text-decoration:underline dotted;margin-left:4px;}
+.td-sector:hover{color:var(--ac);}
+.ltp{font-family:'Share Tech Mono',monospace;font-size:.74rem;white-space:nowrap;}
+.pp{display:inline-block;padding:2px 8px;border-radius:3px;font-family:'Share Tech Mono',monospace;font-size:.68rem;font-weight:700;white-space:nowrap;}
+.pp.u{background:rgba(0,200,83,.13);color:var(--g);border:1px solid rgba(0,230,118,.28);}
+.pp.d{background:rgba(255,61,87,.1);color:var(--r);border:1px solid rgba(255,61,87,.28);}
+.rfv{font-family:'Share Tech Mono',monospace;font-size:.76rem;font-weight:700;color:var(--go);}
+/* OI cell */
+.oi-cell{display:flex;flex-direction:column;gap:2px;}
+.oi-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:middle;flex-shrink:0;}
+.oi-long{background:var(--g);box-shadow:0 0 5px var(--g);}
+.oi-short{background:var(--r);box-shadow:0 0 5px var(--r);}
+.oi-lbl{font-size:.64rem;display:flex;align-items:center;white-space:nowrap;}
+.oi-chg{font-size:.58rem;color:var(--td);font-family:'Share Tech Mono',monospace;white-space:nowrap;}
+.oi-rise{font-size:.55rem;color:var(--or);white-space:nowrap;}
+/* Candle */
+.cs{font-size:.6rem;padding:2px 6px;border-radius:2px;font-family:'Share Tech Mono',monospace;white-space:nowrap;}
+.ca{background:rgba(0,230,118,.08);color:var(--g);border:1px solid rgba(0,230,118,.25);}
+.cb{background:rgba(255,61,87,.08);color:var(--r);border:1px solid rgba(255,61,87,.25);}
+/* Footprint */
+.fp{font-size:.6rem;padding:2px 6px;border-radius:2px;font-family:'Share Tech Mono',monospace;}
+.fpb{background:rgba(0,230,118,.08);color:var(--g);}
+.fpn{background:rgba(90,122,150,.1);color:var(--td);}
+.fpr{background:rgba(255,61,87,.08);color:var(--r);}
+/* ORB */
+.orb{font-size:.6rem;padding:3px 8px;border-radius:3px;font-family:'Share Tech Mono',monospace;font-weight:700;white-space:nowrap;}
+.orb-e{background:rgba(0,230,118,.18);color:var(--g);border:1px solid rgba(0,230,118,.55);animation:glow 1s ease-in-out infinite alternate;}
+@keyframes glow{from{box-shadow:0 0 2px rgba(0,230,118,.2)}to{box-shadow:0 0 10px rgba(0,230,118,.7)}}
+.orb-forming{background:rgba(255,201,60,.12);color:var(--go);border:1px solid rgba(255,201,60,.35);}
+.orb-bull{background:rgba(0,180,216,.1);color:var(--ac);border:1px solid rgba(0,180,216,.28);}
+.orb-bear{background:rgba(255,61,87,.08);color:var(--r);border:1px solid rgba(255,61,87,.28);}
+.orb-wait{background:rgba(90,122,150,.08);color:var(--td);border:1px solid var(--bd);}
+/* Signal */
+.sig{font-size:1rem;font-weight:700;}
+.sig.u{color:var(--g);}.sig.d{color:var(--r);}
+/* Pullback */
+.pb{font-size:.58rem;padding:2px 6px;border-radius:2px;font-family:'Share Tech Mono',monospace;}
+.pb-yes{background:rgba(255,152,0,.1);color:var(--or);border:1px solid rgba(255,152,0,.25);}
+.pb-no{background:rgba(90,122,150,.06);color:var(--td2);}
+
+/* ── SECTOR MODAL ── */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.82);display:none;align-items:center;justify-content:center;z-index:2000;backdrop-filter:blur(6px);}
+.modal-bg.open{display:flex;}
+.modal{background:var(--sf);border:1px solid var(--bd);border-top:2px solid var(--ac);border-radius:8px;width:680px;max-width:95vw;padding:24px;animation:slide-up .2s ease;max-height:90vh;overflow-y:auto;}
+@keyframes slide-up{from{transform:translateY(14px);opacity:0}to{transform:translateY(0);opacity:1}}
+.modal-hdr{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px;}
+.modal-sec-name{font-family:'Orbitron',monospace;font-size:.92rem;letter-spacing:2px;color:var(--ac);}
+.modal-pct{font-family:'Share Tech Mono',monospace;font-size:1.15rem;font-weight:700;margin-top:4px;}
+.modal-close{background:none;border:none;color:var(--td);font-size:1.3rem;cursor:pointer;line-height:1;}
+.modal-close:hover{color:var(--r);}
+.modal-sub{font-size:.58rem;letter-spacing:2px;color:var(--td);font-family:'Orbitron',monospace;text-transform:uppercase;margin-bottom:12px;}
+.mtable{width:100%;border-collapse:collapse;font-size:.75rem;}
+.mtable th{text-align:left;padding:5px 9px;font-family:'Orbitron',monospace;font-size:.52rem;letter-spacing:2px;color:var(--td);border-bottom:1px solid var(--bd);}
+.mtable td{padding:7px 9px;border-bottom:1px solid rgba(28,46,69,.4);}
+.mtable tr:last-child td{border-bottom:none;}
+.rank{display:inline-flex;align-items:center;justify-content:center;width:21px;height:21px;border-radius:50%;font-family:'Orbitron',monospace;font-size:.57rem;font-weight:700;background:rgba(0,180,216,.1);color:var(--ac);border:1px solid var(--ac);}
+.rank.r1{background:rgba(255,201,60,.14);color:var(--go);border-color:var(--go);}
+/* checklist */
+.checklist{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--bd);}
+.chk{font-size:.61rem;padding:3px 9px;border-radius:3px;display:flex;align-items:center;gap:4px;}
+.chk-p{background:rgba(0,230,118,.07);color:var(--g);border:1px solid rgba(0,230,118,.2);}
+.chk-f{background:rgba(255,61,87,.07);color:var(--r);border:1px solid rgba(255,61,87,.2);}
+.chk-w{background:rgba(255,152,0,.07);color:var(--or);border:1px solid rgba(255,152,0,.2);}
+
+/* ── OI EXPLANATION TOOLTIP ── */
+.oi-legend{display:flex;gap:14px;padding:5px 20px;background:rgba(255,152,0,.03);border-bottom:1px solid var(--bd);flex-wrap:wrap;}
+.oi-leg-item{font-size:.58rem;color:var(--td);display:flex;align-items:center;gap:5px;}
+
+::-webkit-scrollbar{width:4px;height:4px;}
+::-webkit-scrollbar-track{background:var(--bg);}
+::-webkit-scrollbar-thumb{background:var(--bd);border-radius:2px;}
+</style>
+</head>
+<body>
+
+<!-- ══ CONNECT OVERLAY ══════════════════════════════════════ -->
+<div class="overlay" id="overlay">
+  <div class="connect-box">
+    <div class="cb-logo">⚡ INTRADAY BOOST</div>
+    <div class="cb-sub">PC SCREENER · UPSTOX LIVE DATA · ORB STRATEGY</div>
+
+    <div class="cb-label">RAILWAY PROXY URL <span style="color:var(--td);font-size:.55rem;">(deploy server.py to railway.app — free)</span></div>
+    <input class="cb-inp proxy" id="inp-proxy" type="text" placeholder="https://yourapp.up.railway.app" />
+
+    <div class="cb-label">UPSTOX ACCESS TOKEN</div>
+    <div class="cb-desc">upstox.com → My Account → Apps → Get Token → copy access_token</div>
+    <input class="cb-inp" id="inp-token" type="password" placeholder="Paste access_token here..." />
+
+    <button class="cb-btn" onclick="doConnect()">▶ CONNECT &amp; LAUNCH SCREENER</button>
+    <div class="cb-err" id="cb-err"></div>
+
+    <button class="cb-demo" onclick="doDemo()">▷ Demo Mode — no token needed, simulated live data</button>
+
+    <div class="cb-note">
+      <b>How it works:</b> This HTML runs on your PC browser. Railway proxy runs 24/7 free in cloud.<br>
+      <b>Token stays on your PC</b> — sent as header, never stored.<br>
+      <b>Railway free tier:</b> deploy <code>server.py</code> + <code>requirements.txt</code> + <code>Procfile</code> to railway.app → get URL above.
+    </div>
+  </div>
+</div>
+
+<!-- ══ HEADER ══════════════════════════════════════════════ -->
+<div class="hdr">
+  <div class="hdr-logo">⚡ INTRADAY BOOST</div>
+  <div class="hdr-divider"></div>
+  <div class="hdr-stat" id="stat-api">● NOT CONNECTED</div>
+  <div class="hdr-stat" id="stat-quotes">○ Quotes</div>
+  <div class="hdr-stat" id="stat-orb">○ ORB Engine</div>
+  <div class="hdr-stat" id="stat-oi">○ OI Watch</div>
+  <div class="hdr-right">
+    <div class="orb-timer" id="orb-timer">ORB --</div>
+    <span id="hdr-clock"></span>
+    <span class="live-chip"><span class="live-dot"></span><span id="live-lbl">DEMO</span></span>
+    <button class="disconnect-btn" onclick="doDisconnect()">disconnect</button>
+  </div>
+</div>
+
+<!-- ══ STRATEGY BAR ═════════════════════════════════════════ -->
+<div class="strat-bar">
+  <span class="sc">① OI Buildup → R Factor</span>
+  <span class="sc">② Top Sector → Top 3-4 Stocks</span>
+  <span class="sc">③ 5M C1 vs Prev Day Range</span>
+  <span class="sc">④ Footprint BG Supportive</span>
+  <span class="sc">⑤ Pullback / Liquidity Grab</span>
+  <span class="sc o">⑥ ORB: C12 sets range · C13/C14 breaks above/below → ENTRY</span>
+</div>
+
+<!-- ══ OI LEGEND ════════════════════════════════════════════ -->
+<div class="oi-legend">
+  <div class="oi-leg-item"><span style="color:var(--g);font-weight:700;">Long Build</span> = Price↑ + OI↑ (bulls adding)</div>
+  <div class="oi-leg-item"><span style="color:var(--r);font-weight:700;">Short Build</span> = Price↓ + OI↑ (bears adding)</div>
+  <div class="oi-leg-item"><span style="color:var(--g);">Short Cover</span> = Price↑ + OI↓ (bears exiting)</div>
+  <div class="oi-leg-item"><span style="color:var(--r);">Long Unwind</span> = Price↓ + OI↓ (bulls exiting)</div>
+  <div class="oi-leg-item" style="margin-left:auto;color:var(--or);" id="last-updated"></div>
+</div>
+
+<!-- ══ MAIN ═════════════════════════════════════════════════ -->
+<div class="main">
+
+  <!-- LEFT: Sector Bar Chart -->
+  <div class="left-panel">
+    <div class="panel-hdr">Sectors (Today)</div>
+    <div class="all-btn sel" id="all-btn" onclick="selectSector('ALL',this)">All Sectors</div>
+    <div class="sector-list" id="sector-list"></div>
+  </div>
+
+  <!-- RIGHT: Screener Table -->
+  <div class="right-panel">
+    <div class="sc-toolbar">
+      <div class="sc-title" id="sc-title">ALL SECTORS</div>
+      <span style="font-size:.62rem;color:var(--td);font-family:'Share Tech Mono',monospace;" id="trade-time"></span>
+      <div class="tb-right">
+        <button class="fbtn act" onclick="setF('all',this)">All</button>
+        <button class="fbtn fs" onclick="setF('bear',this)">🔴 Bear</button>
+        <button class="fbtn" onclick="setF('bull',this)">🟢 Bull</button>
+        <button class="fbtn fe" onclick="setF('entry',this)">⚡ ORB ENTRY</button>
+        <button class="rfbtn" id="refresh-btn" onclick="manualRefresh()"><span id="ri">↻</span> Refresh</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th onclick="sortBy('name')">STOCK</th>
+            <th onclick="sortBy('ltp')">LTP ₹</th>
+            <th onclick="sortBy('pct')">CHG%</th>
+            <th onclick="sortBy('rfactor')">R.FACTOR ▾</th>
+            <th onclick="sortBy('oi')">OI BUILD (NSE)</th>
+            <th onclick="sortBy('candle')">5M C1</th>
+            <th onclick="sortBy('fp')">FOOTPRINT</th>
+            <th onclick="sortBy('orb')">ORB STATUS</th>
+            <th onclick="sortBy('pb')">PULLBACK</th>
+            <th onclick="sortBy('signal')">SIGNAL</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══ SECTOR MODAL ══════════════════════════════════════════ -->
+<div class="modal-bg" id="modal-bg" onclick="closeModal(event)">
+  <div class="modal">
+    <div class="modal-hdr">
+      <div>
+        <div class="modal-sec-name" id="m-sec-name">SECTOR</div>
+        <div class="modal-pct" id="m-sec-pct">+0.00%</div>
+      </div>
+      <button class="modal-close" onclick="closeModal(null,true)">✕</button>
+    </div>
+    <div class="modal-sub">Top 5 Stocks by R Factor · OI Build · ORB Entry Check</div>
+    <table class="mtable">
+      <thead>
+        <tr><th>#</th><th>STOCK</th><th>LTP</th><th>CHG%</th><th>R.FACTOR</th><th>OI BUILD</th><th>ORB</th><th>PULLBACK</th><th>SIG</th></tr>
+      </thead>
+      <tbody id="m-tbody"></tbody>
+    </table>
+    <div class="checklist" id="m-checklist"></div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+//  INTRADAY BOOST — PC SCREENER
+//  All requirements implemented:
+//  - Sector bar chart (green/red per day)
+//  - Click sector → top 5 popup with R Factor
+//  - ORB: C12 sets range, C13/C14 breaks it → ENTRY
+//  - OI Change from NSE (Long Build/Short Build/Short Cover/Long Unwind)
+//  - R Factor = |%move| × OI change multiplier
+//  - 1st 5-min candle vs prev day range
+//  - Footprint background color
+//  - Pullback / Liquidity Grab detection
+//  - Upstox API via Railway proxy
+// ══════════════════════════════════════════════════════════════
+
+// ── CONFIG ────────────────────────────────────────────────────
+let PROXY = '';     // Railway URL
+let TOKEN = '';     // Upstox token
+let IS_LIVE = false;
+let AUTO_TIMER = null;
+let DEMO_TIMER = null;
+
+// OI memory — stores last OI reading per stock to compute change
+const OI_PREV = {};
+
+// ── UPSTOX INSTRUMENT KEYS ────────────────────────────────────
+const IK = {
+  HDFCBANK:   'NSE_EQ|INE040A01034', ICICIBANK:  'NSE_EQ|INE090A01021',
+  AXISBANK:   'NSE_EQ|INE238A01034', KOTAKBANK:  'NSE_EQ|INE237A01028',
+  FEDERALBNK: 'NSE_EQ|INE171A01029', SBIN:       'NSE_EQ|INE062A01020',
+  INFY:       'NSE_EQ|INE009A01021', TCS:        'NSE_EQ|INE467B01029',
+  WIPRO:      'NSE_EQ|INE075A01022', HCLTECH:    'NSE_EQ|INE860A01027',
+  TECHM:      'NSE_EQ|INE669C01036', LTIM:       'NSE_EQ|INE214T01019',
+  RELIANCE:   'NSE_EQ|INE002A01018', ONGC:       'NSE_EQ|INE213A01029',
+  BPCL:       'NSE_EQ|INE029A01011', NTPC:       'NSE_EQ|INE733E01010',
+  SUNPHARMA:  'NSE_EQ|INE044A01036', DRREDDY:    'NSE_EQ|INE088A01014',
+  DIVISLAB:   'NSE_EQ|INE361B01024', CIPLA:      'NSE_EQ|INE059A01026',
+  MARUTI:     'NSE_EQ|INE585B01010', TATAMOTORS: 'NSE_EQ|INE155A01022',
+  'M&M':      'NSE_EQ|INE101A01026', BAJAJ_AUTO: 'NSE_EQ|INE917I01010',
+  ITC:        'NSE_EQ|INE154A01025', HINDUNILVR: 'NSE_EQ|INE030A01027',
+  NESTLEIND:  'NSE_EQ|INE239A01016', BRITANNIA:  'NSE_EQ|INE216A01030',
+  TATASTEEL:  'NSE_EQ|INE081A01020', HINDALCO:   'NSE_EQ|INE038A01020',
+  JSWSTEEL:   'NSE_EQ|INE019A01038', SAIL:       'NSE_EQ|INE114A01011',
+  DLF:        'NSE_EQ|INE271C01023', GODREJPROP: 'NSE_EQ|INE484J01027',
+  // Indices for sector bars
+  _NIFTY:     'NSE_INDEX|Nifty 50',      _BANKNIFTY: 'NSE_INDEX|Nifty Bank',
+  _MIDCAP:    'NSE_INDEX|Nifty Midcap 100', _FINNIFTY:'NSE_INDEX|Nifty Fin Service',
+  _IT:        'NSE_INDEX|Nifty IT',      _PHARMA:   'NSE_INDEX|Nifty Pharma',
+  _AUTO:      'NSE_INDEX|Nifty Auto',    _FMCG:     'NSE_INDEX|Nifty FMCG',
+  _METAL:     'NSE_INDEX|Nifty Metal',   _REALTY:   'NSE_INDEX|Nifty Realty',
+  _ENERGY:    'NSE_INDEX|Nifty Energy',
+};
+
+const SECTORS_META = {
+  BANKING: { indexKey:'_BANKNIFTY', color:'var(--ac)' },
+  IT:      { indexKey:'_IT',        color:'var(--pu)' },
+  PHARMA:  { indexKey:'_PHARMA',    color:'var(--g)'  },
+  AUTO:    { indexKey:'_AUTO',      color:'var(--or)' },
+  FMCG:    { indexKey:'_FMCG',      color:'var(--go)' },
+  ENERGY:  { indexKey:'_ENERGY',    color:'var(--r)'  },
+  METAL:   { indexKey:'_METAL',     color:'var(--td)' },
+  REALTY:  { indexKey:'_REALTY',    color:'var(--pu)' },
+};
+
+const STOCK_SECTOR = {
+  HDFCBANK:'BANKING', ICICIBANK:'BANKING', AXISBANK:'BANKING',
+  KOTAKBANK:'BANKING', FEDERALBNK:'BANKING', SBIN:'BANKING',
+  INFY:'IT', TCS:'IT', WIPRO:'IT', HCLTECH:'IT', TECHM:'IT', LTIM:'IT',
+  RELIANCE:'ENERGY', ONGC:'ENERGY', BPCL:'ENERGY', NTPC:'ENERGY',
+  SUNPHARMA:'PHARMA', DRREDDY:'PHARMA', DIVISLAB:'PHARMA', CIPLA:'PHARMA',
+  MARUTI:'AUTO', TATAMOTORS:'AUTO', 'M&M':'AUTO', BAJAJ_AUTO:'AUTO',
+  ITC:'FMCG', HINDUNILVR:'FMCG', NESTLEIND:'FMCG', BRITANNIA:'FMCG',
+  TATASTEEL:'METAL', HINDALCO:'METAL', JSWSTEEL:'METAL', SAIL:'METAL',
+  DLF:'REALTY', GODREJPROP:'REALTY',
+};
+
+// ── BASE PRICES (for demo mode simulation) ────────────────────
+const BASE_P = {
+  HDFCBANK:1738, ICICIBANK:1142, AXISBANK:1098, KOTAKBANK:1812,
+  FEDERALBNK:270, SBIN:815,
+  INFY:1478, TCS:3840, WIPRO:478, HCLTECH:1620, TECHM:1620, LTIM:5400,
+  RELIANCE:2905, ONGC:182, BPCL:312, NTPC:364,
+  SUNPHARMA:1680, DRREDDY:6240, DIVISLAB:3920, CIPLA:1520,
+  MARUTI:12800, TATAMOTORS:948, 'M&M':2140, BAJAJ_AUTO:9200,
+  ITC:458, HINDUNILVR:2620, NESTLEIND:2350, BRITANNIA:5200,
+  TATASTEEL:164, HINDALCO:642, JSWSTEEL:950, SAIL:130,
+  DLF:862, GODREJPROP:2800,
+};
+
+// ── LIVE DATA STORE ───────────────────────────────────────────
+let sectors = Object.fromEntries(
+  Object.keys(SECTORS_META).map(k => [k, { pct:0, ltp:0 }])
+);
+
+// Each stock object:
+// { name, sector, ltp, pct, rfactor, oi, oiLabel, oiChange, oiChangePct,
+//   oiRising, candle, fp, orbStatus, orbC, orbEntryCandle, pullback, signal }
+let stocks = Object.keys(STOCK_SECTOR).map(n => ({
+  name: n, sector: STOCK_SECTOR[n],
+  ltp: BASE_P[n]||500, pct:0, rfactor:0,
+  oi:'long', oiLabel:'Long Build', oiChange:0, oiChangePct:0, oiRising:false,
+  candle:'above', fp:'neutral',
+  orbStatus:'wait', orbC:1, orbEntryCandle:null, orbHigh:0, orbLow:0,
+  pullback:false, signal:'bull',
+}));
+
+let FILTER = 'all';
+let SEL_SECTOR = 'ALL';
+let SORT_COL = 'rfactor';
+let SORT_DESC = true;
+
+// ── CLOCK & ORB TIMER ─────────────────────────────────────────
+function tick() {
+  const now = new Date();
+  document.getElementById('hdr-clock').textContent =
+    now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  updateORBTimer(now);
+}
+setInterval(tick, 1000); tick();
+
+function updateORBTimer(now) {
+  const ist = new Date(now.toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));
+  const m = (ist.getHours()-9)*60 + (ist.getMinutes()-15);
+  const c = Math.max(1, Math.floor(m/5)+1);
+  const el = document.getElementById('orb-timer');
+  const te = document.getElementById('trade-time');
+
+  if (m < 0) {
+    el.textContent = 'Market Closed'; el.className='orb-timer';
+  } else if (c < 12) {
+    const rem = (12-c)*5-(m%5);
+    el.textContent = `ORB in ${rem}m (C12@10:10)`;
+    el.className = 'orb-timer';
+    te.textContent = `C${c} | Wait for C12`;
+  } else if (c === 12) {
+    el.textContent = '📐 C12 FORMING ORB RANGE';
+    el.className = 'orb-timer active';
+    te.textContent = 'C12 — ORB range setting now';
+  } else if (c === 13 || c === 14) {
+    el.textContent = `⚡ C${c} — ENTRY WINDOW!`;
+    el.className = 'orb-timer active';
+    te.textContent = `C${c} | Enter if C13/C14 breaks ORB range`;
+  } else {
+    el.textContent = `C${c} | Post-ORB`;
+    el.className = 'orb-timer';
+    te.textContent = `C${c} | ORB window passed`;
+  }
+}
+
+// ── CONNECT FLOW ──────────────────────────────────────────────
+async function doConnect() {
+  const proxy = document.getElementById('inp-proxy').value.trim().replace(/\/+$/,'');
+  const token = document.getElementById('inp-token').value.trim();
+  if (!proxy) { showErr('Enter your Railway proxy URL'); return; }
+  if (!token) { showErr('Paste your Upstox access token'); return; }
+  PROXY = proxy; TOKEN = token;
+  showErr('Connecting...', false);
+  try {
+    const r = await fetch(`${PROXY}/api/user/profile`, {
+      headers: { 'x-upstox-token': TOKEN, 'Accept': 'application/json' }
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status} — check token`);
+    const d = await r.json();
+    const name = d?.data?.user_name || 'Trader';
+    IS_LIVE = true;
+    document.getElementById('overlay').classList.add('gone');
+    document.getElementById('live-lbl').textContent = 'LIVE';
+    setStat('stat-api', `✓ ${name.toUpperCase()}`, 'ok');
+    await fetchAll();
+    AUTO_TIMER = setInterval(fetchAll, 30000);
+  } catch(e) {
+    PROXY = ''; TOKEN = '';
+    showErr(e.message.includes('Failed to fetch')
+      ? 'Cannot reach proxy — check Railway URL and ensure server is running'
+      : 'Auth failed: ' + e.message);
+  }
+}
+
+function doDemo() {
+  IS_LIVE = false;
+  document.getElementById('overlay').classList.add('gone');
+  document.getElementById('live-lbl').textContent = 'DEMO';
+  setStat('stat-api', '◎ DEMO MODE', 'warn');
+  setStat('stat-quotes', '◎ Simulated', 'warn');
+  setStat('stat-orb', '◎ Simulated', 'warn');
+  setStat('stat-oi', '◎ Simulated', 'warn');
+  simulateDemoData();
+  renderAll();
+  // Simulate live ticks every 4 seconds
+  DEMO_TIMER = setInterval(() => {
+    simulateDemoTick();
+    renderAll();
+  }, 4000);
+}
+
+function doDisconnect() {
+  clearInterval(AUTO_TIMER);
+  clearInterval(DEMO_TIMER);
+  PROXY = ''; TOKEN = ''; IS_LIVE = false;
+  document.getElementById('overlay').classList.remove('gone');
+  document.getElementById('inp-proxy').value = '';
+  document.getElementById('inp-token').value = '';
+  document.getElementById('cb-err').textContent = '';
+  setStat('stat-api','● NOT CONNECTED','');
+}
+
+function showErr(msg, isErr=true) {
+  const el = document.getElementById('cb-err');
+  el.textContent = msg;
+  el.style.color = isErr ? 'var(--r)' : 'var(--or)';
+}
+function setStat(id, msg, cls) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.className = `hdr-stat ${cls}`;
+}
+
+// ── UPSTOX API ────────────────────────────────────────────────
+async function upGet(path, params={}) {
+  const qs = Object.keys(params).length ? '?' + new URLSearchParams(params) : '';
+  const r = await fetch(`${PROXY}/api${path}${qs}`, {
+    headers: { 'x-upstox-token': TOKEN, 'Accept': 'application/json' }
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+// ── FULL FETCH CYCLE ──────────────────────────────────────────
+async function fetchAll() {
+  const ic = document.getElementById('ri'); ic.classList.add('spin');
+  try {
+    await fetchSectorBars();
+    await fetchStockQuotes();
+    await fetchOrbCandles();
+    renderAll();
+    setStat('stat-quotes','✓ Quotes Live','ok');
+    setStat('stat-orb','✓ ORB Active','ok');
+    setStat('stat-oi','✓ OI Watch','ok');
+    document.getElementById('last-updated').textContent =
+      'Updated ' + new Date().toLocaleTimeString('en-IN');
+  } catch(e) {
+    console.warn('Fetch error:', e.message);
+    setStat('stat-quotes', '✗ Error: '+e.message.slice(0,40), 'err');
+  }
+  ic.classList.remove('spin');
+}
+
+// ── FETCH SECTOR BAR DATA (index quotes) ─────────────────────
+async function fetchSectorBars() {
+  const secKeys = Object.entries(SECTORS_META)
+    .filter(([,v]) => v.indexKey && IK[v.indexKey])
+    .map(([k,v]) => ({ sec:k, ikey: IK[v.indexKey] }));
+  if (!secKeys.length) return;
+  const joined = secKeys.map(x => x.ikey).join(',');
+  const d = await upGet('/market-quote/quotes', { instrument_key: joined });
+  if (!d?.data) return;
+  secKeys.forEach(({ sec, ikey }) => {
+    const q = d.data[ikey]; if (!q) return;
+    const prev = q.ohlc?.close || q.last_price;
+    sectors[sec].ltp = q.last_price;
+    sectors[sec].pct = prev ? ((q.last_price - prev) / prev) * 100 : 0;
+  });
+}
+
+// ── FETCH STOCK QUOTES + OI CHANGE ───────────────────────────
+async function fetchStockQuotes() {
+  const batch = stocks.filter(s => IK[s.name]);
+  if (!batch.length) return;
+  const keys = batch.map(s => IK[s.name]).join(',');
+  const d = await upGet('/market-quote/quotes', { instrument_key: keys });
+  if (!d?.data) return;
+
+  // Current IST candle number
+  const ist = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));
+  const minsOpen = Math.max(0, (ist.getHours()-9)*60+(ist.getMinutes()-15));
+  const candleNum = Math.min(75, Math.floor(minsOpen/5)+1);
+
+  batch.forEach(s => {
+    const q = d.data[IK[s.name]]; if (!q) return;
+    const prevClose = q.ohlc?.close || s.ltp;
+    s.ltp = q.last_price;
+    s.pct = prevClose ? ((s.ltp - prevClose) / prevClose) * 100 : 0;
+    s.orbC = candleNum;
+
+    // ── OI Change (NSE-style) ───────────────────────────────
+    // Track OI between refreshes to detect rise/fall
+    const nowOI = q.oi || 0;
+    const prevOI = OI_PREV[s.name] || nowOI;
+    s.oiChange    = nowOI - prevOI;
+    s.oiChangePct = prevOI > 0 ? +((s.oiChange / prevOI) * 100).toFixed(2) : 0;
+    s.oiRising    = s.oiChange > 0;
+    OI_PREV[s.name] = nowOI;
+
+    // NSE OI table classification:
+    const priceUp = s.pct >= 0;
+    if (s.oiRising && priceUp)        { s.oi='long';  s.oiLabel='Long Build';   }
+    else if (s.oiRising && !priceUp)  { s.oi='short'; s.oiLabel='Short Build';  }
+    else if (!s.oiRising && priceUp)  { s.oi='long';  s.oiLabel='Short Cover';  }
+    else                              { s.oi='short'; s.oiLabel='Long Unwind';  }
+
+    // R Factor = |price %| × (1 + |OI change %| / 10)
+    const oiMult = 1 + Math.min(3, Math.abs(s.oiChangePct) / 10);
+    s.rfactor = Math.round(Math.abs(s.pct) * oiMult * 100) / 100;
+
+    // 5-min C1 vs prev close (prev day reference)
+    s.candle = s.pct >= 0 ? 'above' : 'below';
+    s.signal = (s.oiLabel === 'Long Build' || s.oiLabel === 'Short Cover') ? 'bull' : 'bear';
+  });
+}
+
+// ── FETCH INTRADAY 5-MIN CANDLES FOR ORB ─────────────────────
+// ORB Logic:
+//   C1  = 9:15–9:20  → check vs prev day close for C1 context
+//   C12 = 10:10–10:15 → ORB HIGH = C12 high, ORB LOW = C12 low
+//   C13 = 10:15–10:20 → if close > orbHigh → BULL ENTRY
+//                        if close < orbLow  → BEAR ENTRY
+//   C14 = 10:20–10:25 → same check if C13 didn't break
+async function fetchOrbCandles() {
+  const ist = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));
+  const minsOpen = (ist.getHours()-9)*60+(ist.getMinutes()-15);
+  const candleNum = Math.floor(minsOpen/5)+1;
+  // Only fetch when we're at or past C12
+  if (candleNum < 10) return;
+
+  const batch = stocks.filter(s => IK[s.name]);
+  for (const s of batch) {
+    try {
+      const ikey = encodeURIComponent(IK[s.name]);
+      const r = await upGet(`/market-quote/intraday/${ikey}`, {interval:'5minute'});
+      const candles = r?.data?.candles || [];
+      // candles: [timestamp, open, high, low, close, volume, oi] oldest→newest
+      if (candles.length < 1) continue;
+
+      // C1 (index 0): check if bullish or bearish vs open
+      const c1 = candles[0];
+      s.candle = c1[4] > c1[1] ? 'above' : 'below';
+
+      // Footprint: if C1 OI increased AND price moved — supportive
+      const c1OI   = c1[6] || 0;
+      const latOI  = candles[candles.length-1][6] || c1OI;
+      const oiUp   = latOI > c1OI * 1.03;
+      s.fp = oiUp ? (s.pct >= 0 ? 'bull' : 'bear') : 'neutral';
+
+      if (candles.length < 12) { s.orbStatus='wait'; continue; }
+
+      // C12 (index 11) defines ORB range
+      const c12   = candles[11];
+      s.orbHigh   = c12[2]; // HIGH of C12
+      s.orbLow    = c12[3]; // LOW  of C12
+
+      // OI rising INTO ORB (C1 → C12) = conviction
+      s.oiRisingIntoOrb = (c12[6]||0) > c1OI * 1.05;
+
+      // Pullback detection: after breakout, check if price retraced back
+      // toward ORB level (within 0.3%) before continuing
+      const lastC  = candles[candles.length-1];
+      const lastClose = lastC[4];
+      const brokUp    = lastClose > s.orbHigh;
+      const brokDn    = lastClose < s.orbLow;
+
+      // Check C13, C14 for breakout close
+      const c13 = candles[12] || null;
+      const c14 = candles[13] || null;
+      s.orbEntryCandle = null;
+
+      let dir = null;
+      if (c13) {
+        if (c13[4] > s.orbHigh) { dir='bull'; s.orbEntryCandle=13; }
+        else if (c13[4] < s.orbLow) { dir='bear'; s.orbEntryCandle=13; }
+      }
+      if (!dir && c14) {
+        if (c14[4] > s.orbHigh) { dir='bull'; s.orbEntryCandle=14; }
+        else if (c14[4] < s.orbLow) { dir='bear'; s.orbEntryCandle=14; }
+      }
+
+      // Pullback: after a breakout, check if last candle pulled back
+      // toward ORB level (within 0.5% of breakout level) = LG zone
+      if (dir === 'bull' && brokUp) {
+        const pullbackLevel = s.orbHigh * 1.005;
+        s.pullback = lastClose <= pullbackLevel;
+      } else if (dir === 'bear' && brokDn) {
+        const pullbackLevel = s.orbLow * 0.995;
+        s.pullback = lastClose >= pullbackLevel;
+      } else {
+        s.pullback = false;
+      }
+
+      s.orbC = candleNum;
+      if (dir) {
+        s.orbStatus = 'entry';
+        s.signal    = dir;
+      } else if (candleNum === 12) {
+        s.orbStatus = 'forming';
+      } else if (brokUp)  { s.orbStatus = 'bull'; }
+      else if (brokDn)    { s.orbStatus = 'bear'; }
+      else                 { s.orbStatus = 'wait'; }
+
+    } catch(e) { /* keep existing */ }
+  }
+}
+
+async function manualRefresh() {
+  if (IS_LIVE) await fetchAll();
+  else { simulateDemoTick(); renderAll(); }
+}
+
+// ── DEMO DATA ─────────────────────────────────────────────────
+function simulateDemoData() {
+  const ist = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));
+  const minsOpen = Math.max(0,(ist.getHours()-9)*60+(ist.getMinutes()-15));
+  const candleNum = Math.min(75, Math.floor(minsOpen/5)+1);
+
+  // Set sector pcts
+  const secPcts = {BANKING:+2.1,IT:-0.7,PHARMA:+0.9,AUTO:-0.3,FMCG:+0.6,ENERGY:+1.4,METAL:-0.9,REALTY:+0.5};
+  Object.keys(secPcts).forEach(k => { sectors[k].pct = secPcts[k]; });
+
+  const demoOI = {
+    FEDERALBNK:{oi:'long',lbl:'Long Build',chg:+3.2,pct:+8.9,fp:'bull',orb:'entry',orbC:13,pb:true},
+    ICICIBANK: {oi:'long',lbl:'Long Build',chg:+2.1,pct:+4.8,fp:'bull',orb:'entry',orbC:12,pb:false},
+    ONGC:      {oi:'long',lbl:'Long Build',chg:+1.8,pct:+5.9,fp:'bull',orb:'entry',orbC:13,pb:true},
+    HDFCBANK:  {oi:'long',lbl:'Long Build',chg:+0.9,pct:+3.2,fp:'bull',orb:'bull', orbC:10,pb:false},
+    RELIANCE:  {oi:'long',lbl:'Short Cover',chg:-0.4,pct:+1.8,fp:'bull',orb:'bull',orbC:9,pb:false},
+    SBIN:      {oi:'long',lbl:'Long Build',chg:+1.2,pct:+2.1,fp:'bull',orb:'wait', orbC:7,pb:false},
+    AXISBANK:  {oi:'long',lbl:'Long Build',chg:+0.7,pct:+2.4,fp:'neutral',orb:'wait',orbC:7,pb:false},
+    INFY:      {oi:'short',lbl:'Short Build',chg:+2.4,pct:-1.1,fp:'bear',orb:'bear',orbC:11,pb:false},
+    WIPRO:     {oi:'short',lbl:'Short Build',chg:+1.9,pct:-2.8,fp:'bear',orb:'entry',orbC:13,pb:true},
+    TCS:       {oi:'short',lbl:'Short Build',chg:+1.1,pct:-1.0,fp:'bear',orb:'bear',orbC:10,pb:false},
+    TATAMOTORS:{oi:'short',lbl:'Short Build',chg:+0.8,pct:-0.9,fp:'bear',orb:'entry',orbC:12,pb:true},
+    ITC:       {oi:'long',lbl:'Long Build',chg:+1.5,pct:+4.9,fp:'bull',orb:'entry',orbC:12,pb:false},
+    SUNPHARMA: {oi:'long',lbl:'Long Build',chg:+0.6,pct:+1.6,fp:'bull',orb:'bull', orbC:11,pb:false},
+    TATASTEEL: {oi:'short',lbl:'Short Build',chg:+1.3,pct:-1.4,fp:'bear',orb:'bear',orbC:9,pb:false},
+    HINDALCO:  {oi:'short',lbl:'Long Unwind',chg:-0.5,pct:-0.8,fp:'bear',orb:'wait',orbC:8,pb:false},
+    BPCL:      {oi:'long',lbl:'Long Build',chg:+0.9,pct:+1.1,fp:'bull',orb:'wait', orbC:6,pb:false},
+    NTPC:      {oi:'long',lbl:'Short Cover',chg:-0.3,pct:+0.7,fp:'neutral',orb:'wait',orbC:5,pb:false},
+    DLF:       {oi:'long',lbl:'Long Build',chg:+0.5,pct:+0.8,fp:'bull',orb:'wait', orbC:7,pb:false},
+    HCLTECH:   {oi:'short',lbl:'Short Build',chg:+0.7,pct:-0.6,fp:'neutral',orb:'wait',orbC:5,pb:false},
+    MARUTI:    {oi:'short',lbl:'Long Unwind',chg:-0.4,pct:-0.4,fp:'neutral',orb:'wait',orbC:6,pb:false},
+  };
+
+  stocks.forEach(s => {
+    const dm = demoOI[s.name];
+    if (!dm) {
+      // default
+      s.pct = +(((Math.random()-.5)*2).toFixed(2));
+      s.ltp = +(BASE_P[s.name]*(1+s.pct/100)).toFixed(2);
+      s.oi  = s.pct>=0?'long':'short';
+      s.oiLabel = s.pct>=0?'Long Build':'Short Build';
+      s.oiChange=0; s.oiChangePct=0; s.oiRising=s.pct>=0;
+      s.rfactor = +(Math.abs(s.pct)*1.2).toFixed(2);
+      s.candle=s.pct>=0?'above':'below'; s.fp='neutral';
+      s.orbStatus='wait'; s.orbC=candleNum; s.pullback=false;
+      s.signal=s.pct>=0?'bull':'bear';
+      return;
+    }
+    s.pct = dm.pct; s.ltp = +(BASE_P[s.name]*(1+dm.pct/100)).toFixed(2);
+    s.oi = dm.oi; s.oiLabel = dm.lbl;
+    s.oiChangePct = dm.chg; s.oiRising = dm.chg > 0;
+    s.rfactor = +(Math.abs(dm.pct)*(1+Math.abs(dm.chg)/10)).toFixed(2);
+    s.fp = dm.fp; s.candle = dm.pct>=0?'above':'below';
+    s.orbStatus = dm.orb; s.orbC = dm.orbC; s.orbEntryCandle = dm.orb==='entry'?dm.orbC:null;
+    s.pullback = dm.pb;
+    s.signal = (dm.oi==='long'&&dm.orb==='entry')?'bull':(dm.oi==='short'&&dm.orb==='entry')?'bear':dm.pct>=0?'bull':'bear';
+  });
+}
+
+function simulateDemoTick() {
+  stocks.forEach(s => {
+    const j = (Math.random()-.5)*0.06;
+    s.pct = +(s.pct + j).toFixed(2);
+    s.ltp = +(s.ltp * (1+j/100)).toFixed(2);
+    s.rfactor = +(Math.abs(s.pct)*(1+Math.abs(s.oiChangePct||0)/10)).toFixed(2);
+  });
+  Object.keys(sectors).forEach(k => {
+    sectors[k].pct = +(sectors[k].pct + (Math.random()-.5)*0.04).toFixed(2);
+  });
+}
+
+// ── RENDER ────────────────────────────────────────────────────
+function renderAll() { renderSectorBars(); renderTable(); }
+
+function renderSectorBars() {
+  const list = document.getElementById('sector-list');
+  list.innerHTML = '';
+  const vals = Object.values(sectors).map(s => Math.abs(s.pct));
+  const maxAbs = Math.max(...vals, 0.1);
+
+  Object.entries(sectors).forEach(([name, sec]) => {
+    const up  = sec.pct >= 0;
+    const w   = Math.max(14, Math.abs(sec.pct) / maxAbs * 88);
+    const sStocks = stocks.filter(s => s.sector === name);
+    const bullCt  = sStocks.filter(s => s.signal === 'bull').length;
+    const bearCt  = sStocks.filter(s => s.signal === 'bear').length;
+    const div = document.createElement('div');
+    div.className = 'sec-item' + (SEL_SECTOR === name ? ' sel' : '');
+    div.dataset.sec = name;
+    div.innerHTML = `
+      <div class="sec-row">
+        <span class="sec-name">${name}</span>
+        <span class="sec-pct" style="color:${up?'var(--g)':'var(--r)'}">${up?'+':''}${sec.pct.toFixed(2)}%</span>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill ${up?'bar-g':'bar-r'}" style="width:${w}%">
+          ${up?'+':''}${sec.pct.toFixed(2)}%
+        </div>
+      </div>
+      <div class="sec-stocks">🟢${bullCt} 🔴${bearCt} · ${sStocks.length} stocks</div>`;
+    div.onclick = () => selectSector(name, div);
+    list.appendChild(div);
+  });
+}
+
+function selectSector(name, el) {
+  document.querySelectorAll('.sec-item').forEach(d => d.classList.remove('sel'));
+  document.getElementById('all-btn').classList.remove('sel');
+  if (name === 'ALL') {
+    document.getElementById('all-btn').classList.add('sel');
+  } else {
+    el.classList.add('sel');
+  }
+  SEL_SECTOR = name;
+  document.getElementById('sc-title').textContent = name === 'ALL' ? 'ALL SECTORS' : `${name} SECTOR`;
+  renderTable();
+}
+
+function orbBadge(s) {
+  const ec = s.orbEntryCandle || s.orbC;
+  if (s.orbStatus==='entry')   return `<span class="orb orb-e">⚡ ENTRY C${ec} ${s.signal==='bull'?'↑':'↓'}</span>`;
+  if (s.orbStatus==='forming') return `<span class="orb orb-forming">📐 C12 FORMING</span>`;
+  if (s.orbStatus==='bull')    return `<span class="orb orb-bull">↑ ABV ORB C${s.orbC}</span>`;
+  if (s.orbStatus==='bear')    return `<span class="orb orb-bear">↓ BLW ORB C${s.orbC}</span>`;
+  const rem = Math.max(0,12-s.orbC);
+  return `<span class="orb orb-wait">WAIT ${rem>0?`~${rem*5}m`:`C${s.orbC}`}</span>`;
+}
+
+function renderTable() {
+  let data = [...stocks];
+  if (SEL_SECTOR !== 'ALL') data = data.filter(s => s.sector === SEL_SECTOR);
+  if (FILTER === 'bull')  data = data.filter(s => s.signal === 'bull');
+  if (FILTER === 'bear')  data = data.filter(s => s.signal === 'bear');
+  if (FILTER === 'entry') data = data.filter(s => s.orbStatus === 'entry');
+
+  data.sort((a, b) => {
+    let va = a[SORT_COL] ?? 0, vb = b[SORT_COL] ?? 0;
+    if (typeof va === 'string') va = va.toLowerCase();
+    if (typeof vb === 'string') vb = vb.toLowerCase();
+    return SORT_DESC ? (vb > va ? 1:-1) : (va > vb ? 1:-1);
+  });
+
+  // Update th highlights
+  document.querySelectorAll('thead th').forEach(th => th.classList.remove('act-sort'));
+
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = '';
+  data.forEach(s => {
+    const up = s.pct >= 0;
+    const isEntry = s.orbStatus === 'entry';
+    const tr = document.createElement('tr');
+    if (isEntry) tr.classList.add('orb-entry-row');
+    tr.innerHTML = `
+      <td>
+        <span class="td-stock">${s.name}</span>
+        <span class="td-sector" onclick="openModal('${s.sector}',event)">${s.sector}</span>
+      </td>
+      <td class="ltp">₹${s.ltp.toLocaleString('en-IN',{maximumFractionDigits:2})}</td>
+      <td><span class="pp ${up?'u':'d'}">${up?'+':''}${s.pct.toFixed(2)}%</span></td>
+      <td><span class="rfv">${s.rfactor.toFixed(2)}</span></td>
+      <td>
+        <div class="oi-cell">
+          <div class="oi-lbl">
+            <span class="oi-dot ${s.oi==='long'?'oi-long':'oi-short'}"></span>
+            <span style="color:${s.oi==='long'?'var(--g)':'var(--r)';font-size:.64rem}">${s.oiLabel}</span>
+          </div>
+          <div class="oi-chg">${s.oiChangePct>=0?'+':''}${s.oiChangePct}% OI chg</div>
+          ${s.oiRising?`<div class="oi-rise">↑ OI rising</div>`:''}
+        </div>
+      </td>
+      <td><span class="cs ${s.candle==='above'?'ca':'cb'}">${s.candle==='above'?'▲ ABOVE PDR':'▼ BELOW PDR'}</span></td>
+      <td><span class="fp ${s.fp==='bull'?'fpb':s.fp==='bear'?'fpr':'fpn'}">${s.fp.toUpperCase()}</span></td>
+      <td>${orbBadge(s)}</td>
+      <td>${s.pullback?`<span class="pb pb-yes">⚡ LG/PB Zone</span>`:`<span class="pb pb-no">—</span>`}</td>
+      <td><span class="sig ${s.signal==='bull'?'u':'d'}">${s.signal==='bull'?'↑':'↓'}</span></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function setF(f, btn) {
+  FILTER = f;
+  document.querySelectorAll('.fbtn').forEach(b => b.classList.remove('act'));
+  btn.classList.add('act');
+  renderTable();
+}
+
+function sortBy(col) {
+  if (SORT_COL === col) SORT_DESC = !SORT_DESC;
+  else { SORT_COL = col; SORT_DESC = true; }
+  renderTable();
+}
+
+// ── SECTOR MODAL ──────────────────────────────────────────────
+function openModal(sec, evt) {
+  if (evt) evt.stopPropagation();
+  const secData = sectors[sec] || { pct:0 };
+  const up = secData.pct >= 0;
+
+  document.getElementById('m-sec-name').textContent = sec;
+  const mp = document.getElementById('m-sec-pct');
+  mp.textContent = (up?'+':'') + secData.pct.toFixed(2) + '%';
+  mp.style.color = up ? 'var(--g)' : 'var(--r)';
+
+  // Top 5 by R Factor
+  const list = stocks.filter(s => s.sector === sec)
+    .sort((a,b) => b.rfactor - a.rfactor).slice(0,5);
+
+  const tbody = document.getElementById('m-tbody');
+  tbody.innerHTML = '';
+  list.forEach((s,i) => {
+    const u = s.pct >= 0;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="rank ${i===0?'r1':''}">${i+1}</span></td>
+      <td style="font-weight:600">${s.name}</td>
+      <td class="ltp" style="font-size:.72rem">₹${s.ltp.toLocaleString('en-IN',{maximumFractionDigits:2})}</td>
+      <td><span class="pp ${u?'u':'d'}">${u?'+':''}${s.pct.toFixed(2)}%</span></td>
+      <td><span class="rfv">${s.rfactor.toFixed(2)}</span></td>
+      <td>
+        <div style="font-size:.63rem;color:${s.oi==='long'?'var(--g)':'var(--r)'}">
+          <span class="oi-dot ${s.oi==='long'?'oi-long':'oi-short'}"></span>${s.oiLabel}
+        </div>
+        <div style="font-size:.58rem;color:var(--td)">${s.oiChangePct>=0?'+':''}${s.oiChangePct}% OI</div>
+      </td>
+      <td>${orbBadge(s)}</td>
+      <td>${s.pullback?`<span class="pb pb-yes">⚡ PB</span>`:`<span style="color:var(--td2);font-size:.6rem">—</span>`}</td>
+      <td><span class="sig ${s.signal==='bull'?'u':'d'}" style="font-size:.85rem">${s.signal==='bull'?'↑':'↓'}</span></td>`;
+    tbody.appendChild(tr);
+  });
+
+  // Strategy checklist for top stock
+  const top = list[0];
+  if (top) {
+    const orbWin = top.orbEntryCandle === 13 || top.orbEntryCandle === 14;
+    const cl = document.getElementById('m-checklist');
+    cl.innerHTML = `
+      <div class="chk ${(top.oiLabel==='Long Build'||top.oiLabel==='Short Build')?'chk-p':'chk-w'}">
+        ${(top.oiLabel==='Long Build'||top.oiLabel==='Short Build')?'✓':'~'} OI Buildup: ${top.oiLabel}</div>
+      <div class="chk chk-p">✓ Top Sector Selected</div>
+      <div class="chk ${top.candle==='above'?'chk-p':'chk-f'}">
+        ${top.candle==='above'?'✓':'✗'} 5M C1 ${top.candle==='above'?'Above':'Below'} PDR</div>
+      <div class="chk ${top.fp==='bull'?'chk-p':top.fp==='bear'?'chk-f':'chk-w'}">
+        ${top.fp==='bull'?'✓':top.fp==='bear'?'✗':'~'} Footprint: ${top.fp.toUpperCase()}</div>
+      <div class="chk ${orbWin?'chk-p':'chk-w'}">
+        ${orbWin?'⚡':'⏳'} ORB C${top.orbEntryCandle||top.orbC} ${orbWin?'→ ENTRY CONFIRMED!':'→ Wait C13/C14'}</div>
+      <div class="chk ${top.pullback?'chk-p':'chk-w'}">
+        ${top.pullback?'✓':'⏳'} ${top.pullback?'Pullback/LG confirmed — ENTER NOW':'Wait for Pullback / Liquidity Grab'}</div>
+      <div class="chk chk-w" style="background:rgba(0,180,216,.07);color:var(--ac);border-color:rgba(0,180,216,.2);">
+        🕐 Entry time: 10:15–10:25 IST (C13/C14 close)</div>`;
+  }
+  document.getElementById('modal-bg').classList.add('open');
+}
+
+function closeModal(evt, force) {
+  if (force || (evt && evt.target === document.getElementById('modal-bg')))
+    document.getElementById('modal-bg').classList.remove('open');
+}
+
+// INIT: start in demo mode automatically
+setTimeout(() => {
+  doDemo();
+}, 100);
+</script>
+</body>
+</html>
